@@ -1,8 +1,9 @@
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
@@ -60,6 +61,21 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception):
+    logger.exception("Unhandled error on %s %s: %s", request.method, request.url.path, exc)
+    origin = request.headers.get("origin", "")
+    headers = {}
+    if origin and (origin in settings.cors_origins or "*" in settings.cors_origins):
+        headers["Access-Control-Allow-Origin"] = origin
+        headers["Access-Control-Allow-Credentials"] = "true"
+    return JSONResponse(
+        status_code=500,
+        content={"detail": f"Server error: {type(exc).__name__}. Check Render Logs and MONGODB_URI."},
+        headers=headers,
+    )
+
 API_PREFIX = "/api/v1"
 app.include_router(auth.router, prefix=API_PREFIX)
 app.include_router(profile.router, prefix=API_PREFIX)
@@ -90,5 +106,18 @@ async def root():
 async def health():
     from app.database import db_manager
 
-    db_connected = db_manager.db is not None
-    return {"status": "ok", "database_initialized": db_connected}
+    db_initialized = db_manager.db is not None
+    db_ping = False
+    db_error = None
+    if db_initialized:
+        try:
+            await db_manager.db.command("ping")
+            db_ping = True
+        except Exception as exc:
+            db_error = f"{type(exc).__name__}: {str(exc)[:200]}"
+    return {
+        "status": "ok" if db_ping else "degraded",
+        "database_initialized": db_initialized,
+        "database_connected": db_ping,
+        "database_error": db_error,
+    }
