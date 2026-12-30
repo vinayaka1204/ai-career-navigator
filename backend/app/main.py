@@ -92,7 +92,7 @@ app.include_router(notifications.router, prefix=API_PREFIX)
 app.include_router(admin.router, prefix=API_PREFIX)
 
 
-@app.get("/")
+@app.api_route("/", methods=["GET", "HEAD"])
 async def root():
     return {
         "name": settings.APP_NAME,
@@ -102,22 +102,24 @@ async def root():
     }
 
 
-@app.get("/health")
+@app.api_route("/health", methods=["GET", "HEAD"])
 async def health():
     from app.database import db_manager
 
-    db_initialized = db_manager.db is not None
-    db_ping = False
-    db_error = None
-    if db_initialized:
-        try:
-            await db_manager.db.command("ping")
-            db_ping = True
-        except Exception as exc:
-            db_error = f"{type(exc).__name__}: {str(exc)[:200]}"
     return {
-        "status": "ok" if db_ping else "degraded",
-        "database_initialized": db_initialized,
-        "database_connected": db_ping,
-        "database_error": db_error,
+        "status": "ok",
+        "database_initialized": db_manager.db is not None,
     }
+
+
+@app.get("/health/db")
+async def health_db():
+    from app.database import db_manager
+
+    if db_manager.db is None:
+        return {"database_connected": False, "database_error": "db client not initialized"}
+    try:
+        await db_manager.db.command("ping")
+        return {"database_connected": True, "database_error": None}
+    except Exception as exc:
+        return {"database_connected": False, "database_error": f"{type(exc).__name__}: {str(exc)[:250]}"}
