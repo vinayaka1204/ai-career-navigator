@@ -38,9 +38,16 @@ db_manager = Database()
 
 
 async def connect_to_mongo() -> None:
+    import certifi
+
     settings = get_settings()
     logger.info("Connecting to MongoDB at %s (db=%s)", settings.MONGODB_URI, settings.MONGODB_DB_NAME)
-    db_manager.client = AsyncIOMotorClient(settings.MONGODB_URI, serverSelectionTimeoutMS=5000)
+    db_manager.client = AsyncIOMotorClient(
+        settings.MONGODB_URI,
+        serverSelectionTimeoutMS=5000,
+        tls=True if settings.MONGODB_URI.startswith("mongodb+srv://") or "mongodb.net" in settings.MONGODB_URI else None,
+        tlsCAFile=certifi.where() if settings.MONGODB_URI.startswith("mongodb+srv://") or "mongodb.net" in settings.MONGODB_URI else None,
+    )
     db_manager.db = db_manager.client[settings.MONGODB_DB_NAME]
     await create_indexes()
     await bootstrap_defaults()
